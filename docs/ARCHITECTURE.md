@@ -104,7 +104,9 @@ npx expo start --web        # open http://127.0.0.1:8081  (not localhost)
 - Restart the dev server after changing `.env`.
 - iOS simulator: `npx expo run:ios` (needs full **Xcode**, not just Command Line Tools).
 - Real iPad/iPhone with a free Apple ID: `npx expo run:ios --device` (re-install after 7 days).
-- Static web build: `npx expo export -p web` → `dist/`.
+- Static web build: `npx expo export -p web` → `dist/`. GitHub Pages build: `BASE_URL=/vinyl_player` (read by `app.config.js`; dev stays at `/`).
+  `.github/workflows/pages.yml` deploys on push to `main`; it needs repo variable `SPOTIFY_CLIENT_ID` and
+  redirect URI `https://ksakargayen.github.io/vinyl_player/callback` in the Spotify dashboard.
 - Spotify needs these redirect URIs in the dashboard: `http://127.0.0.1:8081/callback` and
   `vinylplayer://callback`.
 

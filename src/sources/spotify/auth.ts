@@ -1,5 +1,6 @@
 import { exchangeCodeAsync, makeRedirectUri, refreshAsync, useAuthRequest } from 'expo-auth-session';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { getItem, setItem } from '@/storage';
 
@@ -9,8 +10,11 @@ export const discovery = {
   tokenEndpoint: 'https://accounts.spotify.com/api/token',
 };
 const scopes = ['user-read-playback-state', 'user-modify-playback-state', 'user-read-currently-playing'];
-// vinylplayer://callback on iOS, <origin>/callback on web.
-export const redirectUri = makeRedirectUri({ scheme: 'vinylplayer', path: 'callback' });
+// vinylplayer://callback on iOS, <origin><baseUrl>/callback on web (baseUrl is set only for the Pages build).
+export const redirectUri = makeRedirectUri({
+  scheme: 'vinylplayer',
+  path: Platform.OS === 'web' ? `${process.env.EXPO_BASE_URL ?? ''}/callback` : 'callback',
+});
 
 interface Tokens {
   accessToken: string;

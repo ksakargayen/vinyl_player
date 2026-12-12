@@ -55,7 +55,7 @@ fps, iOS simulators, audio and haptics not yet checked: no Xcode, no speakers in
 web and iPad, and the controls work.
 
 ## Phase 3 – Ship to own devices
-- [ ] Web: `npx expo export -p web`, GitHub Pages deploy (GitHub Action), correct base path, SPA
+- [ ] Web (workflow + base path done and export checked locally; not yet deployed, no Add-to-Home-Screen icon): `npx expo export -p web`, GitHub Pages deploy (GitHub Action), correct base path, SPA
       fallback for `/callback`. Add the Pages URL as a Spotify redirect URI. Add-to-Home-Screen icon.
 - [ ] iOS: app icon + splash in the warm style. Install on iPad and iPhone with
       `npx expo run:ios --device` (free Apple ID; Developer Mode on device; trust the developer

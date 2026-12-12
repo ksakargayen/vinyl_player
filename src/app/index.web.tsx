@@ -4,7 +4,7 @@ import { WithSkiaWeb } from '@shopify/react-native-skia/lib/module/web';
 export default function Index() {
   return (
     <WithSkiaWeb
-      opts={{ locateFile: (file: string) => `/${file}` }}
+      opts={{ locateFile: (file: string) => `${process.env.EXPO_BASE_URL ?? ''}/${file}` }}
       getComponent={() => import('@/components/Player')}
     />
   );
