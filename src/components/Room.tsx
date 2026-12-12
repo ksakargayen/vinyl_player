@@ -1,11 +1,12 @@
 import { Canvas, Circle, FractalNoise, Group, RadialGradient, Rect, vec } from '@shopify/react-native-skia';
 import { useEffect } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SharedValue, useDerivedValue, useReducedMotion, useSharedValue, withRepeat, withTiming, Easing } from 'react-native-reanimated';
 
 import { Mood } from '@/theme/tokens';
 
-// Skia's web Canvas puts `style` straight on the DOM node, so it needs a plain object (not StyleSheet.absoluteFill).
+// Skia's web Canvas puts `style` straight on the DOM node (needs a plain object) and ignores `pointerEvents`,
+// so each canvas sits in a View that lets touches through.
 const fill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const;
 const grainStyle = { ...fill, opacity: 0.09 };
 
@@ -44,7 +45,8 @@ export function Room({ mood }: { mood: SharedValue<Mood> }) {
   const glow = useDerivedValue(() => [mood.value.glow, mood.value.glow.replace(/[\d.]+\)$/, '0)')]);
   const glow2 = useDerivedValue(() => [mood.value.glow2, mood.value.glow2.replace(/[\d.]+\)$/, '0)')]);
   return (
-    <Canvas style={fill} pointerEvents="none">
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <Canvas style={fill}>
       <Rect x={0} y={0} width={width} height={height} color={room} />
       <Group transform={[{ translateX: 0.1 * width }, { translateY: 0.06 * height }, { scaleY: (0.45 * height) / (0.55 * width) }]}>
         <Rect x={-4000} y={-4000} width={8000} height={8000}>
@@ -60,16 +62,19 @@ export function Room({ mood }: { mood: SharedValue<Mood> }) {
         <Bokeh key={n} mood={mood} clock={clock} n={n} x={(l / 100) * width + s / 2} y={(t / 100) * height + s / 2} size={s} />
       ))}
     </Canvas>
+    </View>
   );
 }
 
 /** Fine film grain over the whole screen. */
 export function Grain() {
   return (
-    <Canvas style={grainStyle} pointerEvents="none">
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <Canvas style={grainStyle}>
       <Rect x={0} y={0} width={4000} height={4000} blendMode="overlay">
         <FractalNoise freqX={0.85} freqY={0.85} octaves={2} seed={1} />
       </Rect>
     </Canvas>
+    </View>
   );
 }

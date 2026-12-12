@@ -9,6 +9,8 @@ import { useSettings } from '@/hooks/use-settings';
 import { useSounds } from '@/hooks/use-sounds';
 import { useSourceState } from '@/hooks/use-source';
 import { DemoSource, demoTracks } from '@/sources/DemoSource';
+import { useSpotifyAuth } from '@/sources/spotify/auth';
+import { SpotifySource } from '@/sources/spotify/SpotifySource';
 import { progressNow } from '@/sources/types';
 import { H, W } from '@/theme/geometry';
 import { moods } from '@/theme/tokens';
@@ -22,9 +24,18 @@ const PAD = 18;
 const queue = demoTracks.map((t) => ({ track: t.track, artist: t.artist, seconds: t.s, colors: t.colors }));
 
 export default function Player() {
-  const [source] = useState(() => new DemoSource());
-  const track = useSourceState(source);
+  const [demo] = useState(() => new DemoSource());
+  const [spotify] = useState(() => new SpotifySource());
   const [settings, update] = useSettings();
+  const source = settings.source === 'spotify' ? spotify : demo;
+  const track = useSourceState(source);
+  const auth = useSpotifyAuth();
+  useEffect(() => {
+    if (auth.signedIn !== null) spotify.poll();
+  }, [auth.signedIn, spotify]);
+  useEffect(() => {
+    if (settings.source === 'spotify') demo.pause();
+  }, [settings.source, demo]);
   const mood = useMood(settings.mood);
   const deck = useDeck(track, settings.rpm);
   const [focus, setFocus] = useState(false);
@@ -83,7 +94,8 @@ export default function Player() {
   const panel = (
     <View style={row ? { flex: 1 } : { width: Math.min(innerW, 560) }}>
       <PlayerPanel source={source} track={shown} progressMs={progressMs} phase={deck.phase} settings={settings} focus={focus}
-        queue={{ items: queue, current: source.current, onSelect: source.jump, heading: 'Demo tracks', note: 'Demo mode: six made-up tracks. Tap the record or press play — the arm cues, the platter spins up, and you hear needle drop and crackle (no music).' }}
+        queue={source === demo ? { items: queue, current: demo.current, onSelect: demo.jump, heading: 'Demo tracks', note: 'Demo mode: six made-up tracks. Tap the record or press play — the arm cues, the platter spins up, and you hear needle drop and crackle (no music).' } : undefined}
+        spotify={settings.source === 'spotify' ? { signedOut: !!track.signedOut, ready: auth.ready, error: auth.error, signIn: auth.signIn, signOut: auth.signOut } : undefined}
         onSettings={update} onFocus={setFocus} onToggle={toggle} />
     </View>
   );

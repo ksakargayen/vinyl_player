@@ -10,6 +10,9 @@ export interface TrackState {
   isPlaying: boolean;
   /** Date.now() when progressMs was measured; interpolate from here. */
   updatedAt: number;
+  /** Set when there is nothing to show: signed out, no device, errors. */
+  message?: string;
+  signedOut?: boolean;
 }
 
 export interface MusicSource {

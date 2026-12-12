@@ -8,6 +8,8 @@ tonearm that tracks progress, warm cinematic look. One codebase for **web, iPad 
 - `docs/DESIGN.md` – the look: moods, geometry, motion, sound. `design/prototype.html` is the
   approved reference (open it in a browser). `design/tokens.ts` holds the mood colors.
 - `docs/SPOTIFY.md` – Spotify setup, auth, endpoints, polling and error handling.
+- `docs/ARCHITECTURE.md` – code flow, file map, tech stack, and how to run, debug, test and audit.
+  Update it when the structure changes.
 
 ## Decisions (do not change without asking)
 - **Stack:** Expo (React Native) + TypeScript + Expo Router. Targets: web, iOS (iPad + iPhone).

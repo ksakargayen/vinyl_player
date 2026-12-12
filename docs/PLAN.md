@@ -39,16 +39,17 @@ iPhone simulator. _Web verified. iPad/iPhone simulators not checked: Xcode is no
 fps, iOS simulators, audio and haptics not yet checked: no Xcode, no speakers in headless Chrome._
 
 ## Phase 2 – Spotify
-- [ ] FIRST: spike that confirms the Web API player endpoints work for a new Development Mode app
+- [x] FIRST: spike that confirms the Web API player endpoints work for a new Development Mode app
       (see SPOTIFY.md "Verify first"). Report back before building more if anything is blocked.
-- [ ] Auth with PKCE via `expo-auth-session`. Redirects: `vinylplayer://callback` (iOS) and
+      _2026-12-12: all player endpoints returned 200 for the owner account on web._
+- [x] Auth with PKCE via `expo-auth-session`. Redirects: `vinylplayer://callback` (iOS) and
       `http(s)://<origin>/callback` (web). Refresh tokens; store in SecureStore (iOS) / localStorage (web).
-- [ ] `SpotifySource`: poll `GET /me/player` (1 s while playing, 5 s paused, stop in background),
+- [x] `SpotifySource`: poll `GET /me/player` (1 s while playing, 5 s paused, stop in background),
       interpolate progress between polls, map album art to label + sleeve.
-- [ ] Controls: play, pause, next, previous, seek. Optimistic UI, then reconcile with next poll.
-- [ ] Empty/error states: not signed in, no active device ("Open Spotify on any device and press play"),
+- [x] Controls: play, pause, next, previous, seek. Optimistic UI, then reconcile with next poll.
+- [x] Empty/error states: not signed in, no active device ("Open Spotify on any device and press play"),
       Premium required, rate limited (respect Retry-After), token expired.
-- [ ] Source switch in the panel: Demo / Spotify. Sign out.
+- [x] Source switch in the panel: Demo / Spotify. Sign out.
 - [ ] Optional (web, desktop only): Spotify Web Playback SDK so the browser itself becomes a device.
 **Done when:** playing a song in the Spotify app on the iPhone shows it on the record within ~1 s on
 web and iPad, and the controls work.

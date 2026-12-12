@@ -7,10 +7,11 @@ export interface Settings {
   mood: MoodName;
   rpm: 33 | 45;
   crackle: boolean;
+  source: 'demo' | 'spotify';
 }
 
 const KEY = 'vinyl-settings';
-const defaults: Settings = { mood: defaultMood, rpm: 33, crackle: true };
+const defaults: Settings = { mood: defaultMood, rpm: 33, crackle: true, source: 'demo' };
 
 export function useSettings() {
   const [settings, setSettings] = useState(defaults);
@@ -24,6 +25,7 @@ export function useSettings() {
           mood: s.mood in moods ? s.mood : defaults.mood,
           rpm: s.rpm === 45 ? 45 : 33,
           crackle: s.crackle !== false,
+          source: s.source === 'spotify' ? 'spotify' : 'demo',
         });
       } catch {}
     }).catch(() => {});
