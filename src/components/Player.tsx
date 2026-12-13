@@ -1,29 +1,54 @@
 import * as Haptics from 'expo-haptics';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PixelRatio, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Easing, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useDeck } from '@/hooks/use-deck';
+import { useKeys } from '@/hooks/use-keys';
 import { useSettings } from '@/hooks/use-settings';
-import { useSounds } from '@/hooks/use-sounds';
+import { ClickTone, useClicks, useSounds } from '@/hooks/use-sounds';
 import { useSourceState } from '@/hooks/use-source';
-import { DemoSource, demoTracks } from '@/sources/DemoSource';
-import { useSpotifyAuth } from '@/sources/spotify/auth';
+import { DemoSource } from '@/sources/DemoSource';
+import { clientId, useSpotifyAuth } from '@/sources/spotify/auth';
 import { SpotifySource } from '@/sources/spotify/SpotifySource';
-import { progressNow } from '@/sources/types';
+import { TrackState } from '@/sources/types';
 import { H, W } from '@/theme/geometry';
-import { moods } from '@/theme/tokens';
-import { useMood } from '@/theme/use-mood';
+import { RecordDesign, recordDesigns } from '@/theme/tokens';
 
-import { PlayerPanel } from './PlayerPanel';
-import { Grain, Room } from './Room';
-import { Turntable } from './Turntable';
+import { ConfirmDialog } from './ConfirmDialog';
+import { prepareBundle } from './deck/content';
+import { Deck } from './deck/Deck';
+import { Faces, useFaces } from './deck/faces';
+import { Hint } from './Hint';
+import { Room } from './Room';
+import { Sleeve } from './Sleeve';
+import { Toast } from './Toast';
 
-const PAD = 18;
-const queue = demoTracks.map((t) => ({ track: t.track, artist: t.artist, seconds: t.s, colors: t.colors }));
+const AR = W / H;
+
+/** Deck + sleeve placement (DESIGN.md → Layout). */
+function layout(w: number, h: number) {
+  const m = Math.max(14, Math.min(w, h) * 0.03);
+  if (w >= h * 1.05) {
+    const dh = Math.min(h - 2 * m, (w - 2 * m) / (AR + 0.43)), dw = dh * AR, s = dh * 0.86, sl = w - s * 0.5;
+    return { deck: { left: Math.max(m, (sl - dw) / 2), top: (h - dh) / 2, width: dw }, sleeve: { left: sl, top: (h - s) / 2 + dh * 0.05, size: s, rotateDeg: -4 } };
+  }
+  let dw = w - 2 * m, dh = dw / AR;
+  const s = Math.min(w * 0.7, h * 0.42), avail = h - s * 0.5;
+  if (dh > avail - 2 * m) {
+    dh = avail - 2 * m;
+    dw = dh * AR;
+  }
+  return { deck: { left: (w - dw) / 2, top: Math.max(m, (avail - dh) / 2), width: dw }, sleeve: { left: w - s * 0.92, top: h - s * 0.5, size: s, rotateDeg: -6 } };
+}
 
 export default function Player() {
+  const faces = useFaces();
+  return faces ? <Main faces={faces} /> : <View style={styles.fill} />;
+}
+
+function Main({ faces }: { faces: Faces }) {
   const [demo] = useState(() => new DemoSource());
   const [spotify] = useState(() => new SpotifySource());
   const [settings, update] = useSettings();
@@ -33,32 +58,43 @@ export default function Player() {
   useEffect(() => {
     if (auth.signedIn !== null) spotify.poll();
   }, [auth.signedIn, spotify]);
-  useEffect(() => {
-    if (settings.source === 'spotify') demo.pause();
-  }, [settings.source, demo]);
-  const mood = useMood(settings.mood);
-  const deck = useDeck(track, settings.rpm);
-  const [focus, setFocus] = useState(false);
+
   const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const place = layout(width, height);
+  const scale = place.deck.width / W;
+  const k = Math.round(scale * PixelRatio.get() * 100) / 100;
+  const reduced = useReducedMotion();
 
-  // Re-render a few times a second while playing so the seek bar moves. Kept in state because
-  // Date.now() is impure and React Compiler would otherwise cache it.
-  const [progressMs, setProgressMs] = useState(0);
+  const prepare = useCallback(
+    (s: TrackState) => prepareBundle(s, settings.design, faces, k, 1 / scale),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [faces, settings.design, k],
+  );
+  const deck = useDeck(track, prepare);
+
+  // Toasts and the hint.
+  const [toast, setToast] = useState({ message: '', visible: false });
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const say = useCallback((message: string) => {
+    setToast({ message, visible: true });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast((t) => ({ ...t, visible: false })), 3800);
+  }, []);
+  const [used, setUsed] = useState(false);
   useEffect(() => {
-    const update = () => setProgressMs(progressNow(track));
-    update();
-    if (!track.isPlaying) return;
-    const id = setInterval(update, 250);
-    return () => clearInterval(id);
-  }, [track]);
+    const id = setTimeout(() => setUsed(true), 9000);
+    return () => clearTimeout(id);
+  }, []);
+  useEffect(() => {
+    if (settings.source !== 'spotify') return;
+    let last = '';
+    return spotify.subscribe((s) => {
+      if (s.message && s.message !== last && s.message !== 'Loading…') say(s.message);
+      last = s.message ?? '';
+    });
+  }, [settings.source, spotify, say]);
 
-  const landscape = width > height;
-  const phoneLandscape = landscape && height < 500;
-  const turntableOnly = focus || phoneLandscape;
-  const row = landscape && width >= 900 && !turntableOnly;
-
-  // Needle drop: haptic + thump once per landing.
+  // Sound and haptics.
   const drops = useRef(0);
   const [dropKey, setDropKey] = useState(0);
   useEffect(() => {
@@ -68,73 +104,100 @@ export default function Player() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   }, [deck.phase]);
   useSounds({ crackle: settings.crackle, playing: deck.phase === 'playing', dropKey });
+  const clicks = useClicks();
+  const click = (tone: ClickTone) => {
+    clicks(tone);
+    Haptics.selectionAsync().catch(() => {});
+  };
 
+  const on = deck.phase === 'playing' || deck.phase === 'dropping';
   useEffect(() => {
-    if (!turntableOnly) return;
-    activateKeepAwakeAsync('focus').catch(() => {});
-    return () => void deactivateKeepAwake('focus');
-  }, [turntableOnly]);
+    if (!on) return;
+    activateKeepAwakeAsync('playing').catch(() => {});
+    return () => void deactivateKeepAwake('playing');
+  }, [on]);
 
-  const innerW = width - insets.left - insets.right - 2 * PAD;
-  // Turntable-only screens leave ~90pt under the deck for the title and artist.
-  const availH = height - insets.top - insets.bottom;
-  const maxByHeight = ((turntableOnly ? availH - 2 * PAD - 90 : 0.86 * availH) * W) / H;
-  const deckW = Math.floor(row
-    ? Math.min(((Math.min(innerW, 1240 - 2 * PAD) - 34) * 1.4) / 2.4, maxByHeight)
-    : Math.min(innerW, maxByHeight));
+  // Knob and slider positions live on the UI thread.
+  const knobDeg = useSharedValue(settings.source === 'demo' ? -135 : 135);
+  useEffect(() => {
+    knobDeg.set(withTiming(settings.source === 'demo' ? -135 : 135, { duration: reduced ? 0 : 450, easing: Easing.bezier(0.3, 1.4, 0.5, 1) }));
+  }, [settings.source, reduced, knobDeg]);
+  const detent = recordDesigns.find((d) => d.id === settings.design)!.detentY;
+  const thumbY = useSharedValue(detent);
+  useEffect(() => {
+    thumbY.set(withTiming(detent, { duration: reduced ? 0 : 350, easing: Easing.bezier(0.3, 1.3, 0.5, 1) }));
+  }, [detent, reduced, thumbY]);
+  const press = { ss: useSharedValue(0), prev: useSharedValue(0), next: useSharedValue(0), crk: useSharedValue(0) };
 
-  const toggle = () => (track.isPlaying ? source.pause() : source.play());
-  const brass = moods[settings.mood].brass;
-  const shown = deck.shown;
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const signIn = () => (clientId ? auth.signIn() : say('Spotify Client ID missing in .env'));
+  const needsSignIn = settings.source === 'spotify' && !!track.signedOut;
 
-  const turntable = (
-    <Turntable width={deckW} mood={mood} track={shown} rpm={settings.rpm} angle={deck.angle} armDeg={deck.armDeg}
-      lift={deck.lift} spinTarget={deck.spinTarget} onToggle={toggle} />
-  );
-  const panel = (
-    <View style={row ? { flex: 1 } : { width: Math.min(innerW, 560) }}>
-      <PlayerPanel source={source} track={shown} progressMs={progressMs} phase={deck.phase} settings={settings} focus={focus}
-        queue={source === demo ? { items: queue, current: demo.current, onSelect: demo.jump, heading: 'Demo tracks', note: 'Demo mode: six made-up tracks. Tap the record or press play — the arm cues, the platter spins up, and you hear needle drop and crackle (no music).' } : undefined}
-        spotify={settings.source === 'spotify' ? { signedOut: !!track.signedOut, ready: auth.ready, error: auth.error, signIn: auth.signIn, signOut: auth.signOut } : undefined}
-        onSettings={update} onFocus={setFocus} onToggle={toggle} />
-    </View>
-  );
+  const toggle = () => {
+    if (needsSignIn) return signIn();
+    if (track.isPlaying) source.pause();
+    else source.play();
+  };
+  const handlers = useMemo(() => ({
+    touch: () => setUsed(true),
+    toggle: () => {
+      click(1400);
+      toggle();
+    },
+    previous: () => {
+      click(1800);
+      if (!needsSignIn) source.previous();
+    },
+    next: () => {
+      click(1800);
+      if (!needsSignIn) source.next();
+    },
+    knob: () => {
+      click(900);
+      const next = settings.source === 'demo' ? 'spotify' : 'demo';
+      update({ source: next });
+      if (next === 'spotify') {
+        demo.pause();
+        if (spotify.state.signedOut) signIn();
+      }
+    },
+    knobLong: () => {
+      if (settings.source === 'spotify' && auth.signedIn) setConfirmSignOut(true);
+    },
+    crackle: () => {
+      click(1800);
+      update({ crackle: !settings.crackle });
+    },
+    design: (d: RecordDesign) => {
+      if (d !== settings.design) click(600);
+      update({ design: d });
+      // The thumb springs back to the detent even if the design did not change.
+      thumbY.set(withTiming(recordDesigns.find((x) => x.id === d)!.detentY, { duration: reduced ? 0 : 350, easing: Easing.bezier(0.3, 1.3, 0.5, 1) }));
+    },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [settings, source, track, auth.signedIn, needsSignIn, reduced]);
+  useKeys(handlers.toggle);
 
   return (
     <View style={styles.fill}>
-      <Room mood={mood} />
-      <ScrollView contentContainerStyle={[styles.scroll, { paddingTop: insets.top + PAD, paddingBottom: insets.bottom + PAD, paddingHorizontal: PAD + Math.max(insets.left, insets.right) }]}>
-        <View style={row ? styles.row : styles.col}>
-          <View style={{ alignItems: 'center' }}>
-            {turntable}
-            {turntableOnly && (
-              <View style={styles.caption} accessibilityLiveRegion="polite">
-                <Text style={styles.captionTitle}>{shown.track}</Text>
-                <Text style={[styles.captionArtist, { color: brass }]}>{shown.artist}</Text>
-              </View>
-            )}
-          </View>
-          {!turntableOnly && panel}
-        </View>
-      </ScrollView>
-      {focus && (
-        <Pressable accessibilityRole="button" onPress={() => setFocus(false)}
-          style={[styles.exit, { top: Math.max(16, insets.top), right: Math.max(16, insets.right) }]}>
-          <Text style={{ color: '#f3e7d3' }}>Exit focus</Text>
-        </Pressable>
+      <Room deck={place.deck} />
+      <Sleeve {...place.sleeve} out={deck.sleeveOut} art={deck.shown?.art ?? null} faces={faces} />
+      <Deck {...place.deck} faces={faces} shown={deck.shown} angle={deck.angle} armDeg={deck.armDeg} lift={deck.lift}
+        knobDeg={knobDeg} thumbY={thumbY} press={press} source={settings.source} design={settings.design}
+        crackle={settings.crackle} handlers={handlers} />
+      <Hint visible={!used} />
+      <Toast {...toast} />
+      {confirmSignOut && (
+        <ConfirmDialog title="Sign out of Spotify?" confirm="Sign out" onCancel={() => setConfirmSignOut(false)}
+          onConfirm={() => {
+            setConfirmSignOut(false);
+            auth.signOut();
+          }} />
       )}
-      <Grain />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: '#0f0905' },
-  scroll: { flexGrow: 1, justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 34, maxWidth: 1240, width: '100%', alignSelf: 'center' },
-  col: { alignItems: 'center', gap: 22 },
-  caption: { alignItems: 'center', marginTop: 22 },
-  captionTitle: { fontFamily: 'Fraunces_500Medium_Italic', fontSize: 32, color: '#f3e7d3', textAlign: 'center' },
-  captionArtist: { marginTop: 6, fontSize: 12, letterSpacing: 2.6, textTransform: 'uppercase' },
-  exit: { position: 'absolute', minHeight: 44, paddingHorizontal: 18, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,200,140,.14)', backgroundColor: 'rgba(20,14,10,.6)' },
+  fill: { flex: 1, backgroundColor: '#120a05', overflow: 'hidden' },
 });

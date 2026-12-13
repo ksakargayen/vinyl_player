@@ -6,75 +6,94 @@ Look and motion live in `DESIGN.md`, Spotify setup in `SPOTIFY.md`, tasks in `PL
 ## 1. Code flow
 
 One rule drives the shape of the app: **the UI never talks to Spotify directly.** Everything
-goes through a `MusicSource`.
+goes through a `MusicSource`. The source knob on the deck picks `DemoSource` or `SpotifySource`.
 
 ```
- DemoSource ─┐                                  ┌─► useDeck ──► Turntable (Skia) ◄── useMood
-             ├─► TrackState ─► useSourceState ──┤      │            record · arm · light
- SpotifySource ┘   (snapshot)      (Player)     │      └─ phase ──► PlayerPanel (React Native)
-                                                └─► useSounds (crackle, needle drop, haptic)
-   ▲                                                      │
-   └──────── play / pause / next / previous / seek ◄──────┘  (panel buttons, tap on record)
+ DemoSource ─┐                                   ┌─► prepareBundle (art → colours → baked record)
+             ├─► TrackState ─► useSourceState ───┤        │
+ SpotifySource ┘   (snapshot)      (Player)      └─► useDeck ──► shown Bundle ──► Deck (Skia) + Sleeve
+   ▲                                                 │  arm, spin, phase           label · record · sleeve
+   │                                                 └─► useSounds (crackle, thump), haptics, keep-awake
+   └──── play / pause / next / previous ◄──── DeckHits (Start/Stop, ⏮ ⏭, record tap, knob, slider, crackle)
 ```
 
 **`TrackState`** (`src/sources/types.ts`) is the only data that crosses the boundary: track, artist,
-album, artwork, duration, `progressMs`, `isPlaying`, `updatedAt`. Live progress is never stored; it is
-computed as `progressMs + (now - updatedAt)` by `progressNow()`. That is why nothing needs to poll
-every frame.
+album, artwork URL (Spotify) or colours + motif (demo), duration, `progressMs`, `isPlaying`, `updatedAt`.
+Live progress is never stored; it is `progressMs + (now - updatedAt)`, computed on the UI thread.
 
-### Following one tap on "play"
+**`Bundle`** (`src/components/deck/content.tsx`) is everything the deck shows for one track: the
+`TrackState` for the label, the sleeve `Art`, the two album colours, and the baked record image.
+Label, record and sleeve all render from the one `shown` bundle, so they always change together.
 
-1. Tap the record (`Turntable` → `onToggle`) or the brass button (`Transport`). `Player.toggle` calls
-   `source.play()`.
-2. The source changes its state. `DemoSource` flips `isPlaying` itself. `SpotifySource` updates the
-   screen immediately, calls `PUT /me/player/play`, then polls again after ~0.4 s to reconcile.
-3. `useSourceState` (a `useSyncExternalStore` over `source.subscribe`) re-renders `Player` with the new
-   `TrackState`.
-4. `useDeck` sees `isPlaying` become true. It sets `phase = 'dropping'`, starts the motor and sends
-   the arm a "move to the groove" command (1.1 s). After 1.1 s `phase = 'playing'`.
-5. On the UI thread, `useDeck`'s frame callback eases platter speed up and moves the arm every frame.
-   Once the arm lands it follows `armAngle(progress)` continuously.
-6. `phase === 'playing'` triggers the needle-drop thump and haptic (`Player`) and fades the crackle
-   in (`useSounds`). The panel kicker changes from "Cueing…" to "Now playing".
+### Following one tap on "Next"
 
-Track changes follow the same path: the arm lifts (800 ms), the label and panel swap to the new track
-(`shown` in `useDeck`), and the arm cues again if it was playing.
+1. `DeckHits` → `Player` handler → `source.next()`. The source emits a new `TrackState`.
+2. `useDeck` sees a new track key. At once: arm back to rest (0.85 s), sleeve slides out, and
+   `prepareBundle` starts: load the art (Spotify image via `Skia.Data.fromURI`, or the generated demo
+   art), draw it at 48 × 48 and extract two colours (`theme/color.ts`), bake the turning part of the
+   record with those colours (`Disc` → `drawAsImage`).
+3. When the arm is at rest **and** the bundle is ready (or after 1.5 s), `shown` switches in one
+   `setState`: label, record and sleeve art change on the same frame, the sleeve slides back in.
+4. If it was playing, the arm cues to the groove (1.3 s), then `phase = 'playing'` → needle thump,
+   haptic, crackle fades in. While playing the arm follows `armAngle(progress)`.
+
+Changing the record design (slider) re-bakes the record for the shown track without moving the arm.
 
 ### Two threads, on purpose
 
 | Thread | Owns | Where |
 |---|---|---|
-| JS (React) | State, source calls, phase changes, timers | `Player`, `useDeck` effects, sources |
-| UI (Reanimated worklets) | Platter angle, arm angle, shadow lift, mood cross-fade, bokeh drift | `useDeck` frame callback, `useMood`, `Room` |
+| JS (React) | Sources, phases, timers, preparing bundles | `Player`, `useDeck` effects, `content.tsx` |
+| UI (Reanimated) | Platter angle and eased speed, arm angle, arm shadow lift, knob turn, slider thumb, button presses | `useDeck` frame callback, shared values in `Player` |
 
-They talk through shared values. JS writes commands (`cmd`, `spinTarget`, `progressMs`…); the frame
-callback reads them. Skia reads the shared values directly, so animation does not re-render React.
+Skia reads the shared values directly, so animation never re-renders React. The record keeps
+spinning with Reduce Motion on (it is the point of the app); only the sleeve slide and springs shorten.
+
+### What is drawn when (keep frames cheap)
+
+The deck is four stacked layers in deck units (1000 × 760, scaled to fit):
+1. **Base canvas** (`DeckBase`): plinth, platter, strobe dots, wells, engraving. No animated props,
+   so it renders once per size.
+2. **Animated canvas**: the baked record image (rotated), baked grooves and sheen, baked arm and
+   blurred arm shadow (transformed), spindle. Only images are drawn per frame.
+3. **Controls canvas** (`DeckControls` + `Fx` window light): redraws only while a control moves.
+4. **Touch targets** (`DeckHits`): invisible React Native views, at least 44 pt.
+
+Static images are baked once per size with `useBaked` / `drawAsImage`. Do not add blend modes,
+backdrop blur or per-frame noise shaders to the animated canvas.
 
 ## 2. File map
 
 | Path | Responsibility |
 |---|---|
-| `src/app/_layout.tsx` | Root layout; loads the Fraunces font before rendering |
+| `src/app/_layout.tsx` | Root layout; loads the Fraunces font for React Native text |
 | `src/app/index.tsx` / `index.web.tsx` | Entry. The web file loads CanvasKit (Skia's WASM) before the first Skia render |
 | `src/app/callback.tsx` | Web OAuth return page; hands the code back to the opener |
-| `src/components/Player.tsx` | The screen: picks the source, runs hooks, chooses the layout (iPad row, stacked, focus) |
-| `src/components/PlayerPanel.tsx` + `Transport`, `SeekBar`, `Seg`, `Sleeve`, `QueueList` | The control panel (plain React Native views) |
-| `src/components/Turntable.tsx` + `turntable/*` | The Skia scene: `Plinth`, `Controls`, `Record`, `Arm`, `Overlay` |
-| `src/components/Room.tsx` | Background glow, bokeh and film grain (two full-screen Skia canvases) |
-| `src/hooks/use-deck.ts` | State machine for platter and arm (`rest → dropping → playing → lifting`) |
-| `src/hooks/use-sounds.ts` | Crackle loop and needle thump; mixes with other apps |
-| `src/hooks/use-settings.ts` | Mood, speed, crackle, source; persisted |
-| `src/hooks/use-source.ts` | Subscribes React to a `MusicSource` |
-| `src/sources/types.ts` | `MusicSource`, `TrackState`, `progressNow` |
-| `src/sources/DemoSource.ts` | Six fictional tracks, drives its own progress |
-| `src/sources/spotify/auth.ts` | PKCE sign-in, token storage and refresh |
-| `src/sources/spotify/SpotifySource.ts` | Polling, error states, controls |
-| `src/theme/tokens.ts` | Mood palettes. `geometry.ts`: design-space numbers and `armAngle()`. `use-mood.ts`: colour cross-fade |
+| `src/components/Player.tsx` | The screen: sources, settings, layout (deck + sleeve), handlers, sounds, toasts |
+| `src/components/Room.tsx` | The table: lamp glows, wood streaks, vignette, deck shadow |
+| `src/components/Sleeve.tsx` | Tilted, half off-screen sleeve; slides out during a change |
+| `src/components/Hint.tsx`, `Toast.tsx`, `ConfirmDialog.tsx` | Hint line, message pill, sign-out confirm |
+| `src/components/deck/Deck.tsx` | Composes the deck layers above |
+| `src/components/deck/DeckBase.tsx` | Static deck parts |
+| `src/components/deck/DeckControls.tsx` / `DeckHits.tsx` | Drawn controls / their touch targets (slider drag, keys) |
+| `src/components/deck/Disc.tsx`, `VinylPattern.tsx`, `Label.tsx` | The turning record: Classic / Marble / Splatter, dust, scratches, label |
+| `src/components/deck/Grooves.tsx` | Static grooves and light streak |
+| `src/components/deck/ArmShape.tsx` | Tonearm and its shadow silhouette (arm space) |
+| `src/components/deck/SleeveArt.tsx` | Generated demo art, Spotify image, placeholder; sleeve overlay |
+| `src/components/deck/content.tsx` | `prepareBundle`: art → colours → baked record; caches |
+| `src/components/deck/faces.ts`, `SpacedText.tsx`, `use-baked.tsx` | Bundled fonts for Skia, letter-spaced text, bake helper |
+| `src/hooks/use-deck.ts` | Platter, arm and swap sequencing (`rest → dropping → playing → lifting`) |
+| `src/hooks/use-sounds.ts` | Crackle loop, needle thump, control clicks; mixes with other apps |
+| `src/hooks/use-settings.ts` | Record design, crackle, source; persisted |
+| `src/hooks/use-source.ts` / `use-keys(.web).ts` | Subscribes React to a source / Space key on web |
+| `src/sources/…` | `MusicSource`, `DemoSource`, Spotify auth and polling (unchanged by the redesign) |
+| `src/theme/tokens.ts`, `geometry.ts`, `color.ts` | Values from `design/tokens.ts`; deck geometry and `armAngle()`; album-colour extraction |
 | `src/storage.ts` / `storage.web.ts` | SecureStore on iOS, `localStorage` on web (same API) |
-| `assets/audio/*.wav` | Generated by `scripts/make-audio.mjs`; rerun it to regenerate |
-| `public/canvaskit.wasm` | Skia for web; served from `/` |
+| `assets/audio/*.wav` | Generated by `scripts/make-audio.mjs` (crackle, thump, clicks) |
+| `public/canvaskit.wasm` | Skia for web; served from the base path |
 
-Platform differences use `*.web.ts(x)` files, not `Platform.OS` checks.
+Platform differences use `*.web.ts(x)` files, not `Platform.OS` checks (one exception: the web
+redirect URI in `auth.ts`).
 
 ## 3. Tech stack
 
@@ -84,13 +103,13 @@ Platform differences use `*.web.ts(x)` files, not `Platform.OS` checks.
 | **Expo Router** | File-based routes under `src/app`. Only `/` and `/callback` exist |
 | **TypeScript (strict)** | Typing. `npx tsc --noEmit` is the type check |
 | **@shopify/react-native-skia** | Draws the whole turntable: record, grooves, sheen, arm, lighting. On web it runs on CanvasKit |
-| **react-native-reanimated** | Shared values and worklets: the 60 fps loop, mood cross-fade, sleeve slide |
+| **react-native-reanimated** | Shared values and worklets: the 60 fps loop, knob, slider, button presses, sleeve slide |
 | **React Compiler** (on in `app.json`) | Auto-memoises components. It treats code as pure, so `Date.now()` in render gets cached (hence progress lives in state), and it forbids `sv.value = x`: use `sv.set(x)` / `sv.get()` |
 | **expo-auth-session / expo-crypto / expo-web-browser** | Spotify login with PKCE; the browser popup on web |
 | **expo-secure-store** | Tokens and settings on iOS (`localStorage` on web) |
 | **expo-audio** | Crackle and thump. Audio mode is `mixWithOthers` so Spotify is never interrupted |
-| **expo-haptics, expo-keep-awake** | Tap on needle drop (iOS); keeps the screen on in Focus mode |
-| **expo-font + @expo-google-fonts/fraunces** | Title font in the panel. The Skia canvas loads the same file through `useFont` |
+| **expo-haptics, expo-keep-awake** | Taps on needle drop and control presses (iOS); keeps the screen on while playing |
+| **@expo-google-fonts/fraunces + inter** | Fraunces italic and Inter, loaded into Skia with `useTypeface` (Skia on web has no system fonts) |
 | **Spotify Web API** | Now-playing and remote control via Spotify Connect, called from JavaScript. No backend, no client secret |
 
 ## 4. Run
@@ -123,19 +142,29 @@ npx expo start --web        # open http://127.0.0.1:8081  (not localhost)
   and sign in again. A refresh failure signs you out on purpose.
 - **No sound on web.** Browsers block audio until a tap; the first play tap unlocks it.
 - **Edits don't show up.** Run `npx expo start` without `CI=1`; CI mode disables file watching.
-- **Animation feels wrong.** Everything moving is in `useDeck`'s frame callback and `Arm`/`Record`
-  transforms. Tunables: ease times in `useDeck`, `armAngle` in `geometry.ts`.
+- **Animation feels wrong.** Everything moving is in `useDeck`'s frame callback and the transforms in
+  `Deck.tsx`. Timings live in `theme/tokens.ts` (`motion`); arm math in `geometry.ts`.
+- **Skia text spacing drifts.** Fonts are sized in deck units and scaled, so `faces.ts` turns off
+  hinting; keep it off.
+- **Record and sleeve out of sync.** They must both come from `deck.shown`; never read the live
+  `TrackState` for anything drawn on the record or sleeve.
 - **Gradient looks off in Skia.** Skia interpolates colours with alpha; fade-outs use the same colour at
   alpha 0, not `transparent`.
 
 Headless browser driver (screenshots plus real mouse clicks):
 
 ```sh
-node scripts/drive-web.mjs 1280 860 /tmp/vp click:997,257 wait:2500 shot:playing \
-  "eval:document.body.innerText"
+node --env-file=.scratch/drive.env scripts/drive-web.mjs 1180 820 .scratch/vp click:96,678 wait:2500 shot:playing evalfile:.scratch/text.js
 ```
 
-Prints console errors at the end. See the header of `scripts/drive-web.mjs` for the step list.
+`evalfile:` runs a JavaScript expression from a file in the page (Promises are awaited), e.g.
+`.scratch/text.js` containing `document.body.innerText`. There is no inline `eval:` step on purpose.
+
+Prints console errors at the end. Output goes to `.scratch/` (git-ignored). The default renderer is
+SwiftShader (CPU); `ANGLE=metal` in `.scratch/drive.env` uses the Mac's GPU, which frame-rate checks
+need. `.scratch/drive.env` holds `URL=http://127.0.0.1:8081` and `ANGLE=metal`. Rules for using the driver
+are in `CLAUDE.md` → Scratch work.
+Compare shots against `design/screens/`.
 
 ## 6. Test
 
@@ -148,11 +177,12 @@ Prints console errors at the end. See the header of `scripts/drive-web.mjs` for 
 | Visual and behaviour on web | `scripts/drive-web.mjs` | Render errors, clicks, state changes, layouts at any size |
 | By hand | Real browser, simulators | Sound, haptics, feel, 60 fps |
 
-Not covered: iOS (needs Xcode), audio output, frame rate, reduced-motion behaviour.
+Not covered: iOS (needs Xcode), audio output, reduced-motion behaviour, Spotify album art on the deck
+(needs a signed-in browser). Frame rate: measured with `ANGLE=metal` (steady 16.7 ms while spinning).
 
-Best first unit tests (pure logic, cheap): `armAngle()` for p = 0, 0.5, 1; `DemoSource` (next at the end
-wraps and stops, previous after 3 s restarts, pause freezes progress); `toState()` in `SpotifySource`
-(track, episode, ad, missing fields); the `progressNow` clamp. Use Jest with `jest-expo` when adding them.
+Best first unit tests (pure logic, cheap): `quantize` / `palette` in `theme/color.ts`; `armAngle()` for
+p = 0, 0.5, 1; `DemoSource` (next at the end wraps and stops, previous after 3 s restarts, pause freezes
+progress); `toState()` in `SpotifySource` (track, episode, ad, missing fields). Use Jest with `jest-expo` when adding them.
 
 Before calling a phase done (from `CLAUDE.md`): tsc, lint, then web plus iPad and iPhone simulators.
 

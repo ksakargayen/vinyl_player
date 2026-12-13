@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { useFrameCallback, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import { useFrameCallback, useSharedValue } from 'react-native-reanimated';
 
-import { armAngle, REST_DEG } from '@/theme/geometry';
+import { Bundle, trackKey } from '@/components/deck/content';
 import { TrackState } from '@/sources/types';
+import { armAngle, REST_DEG } from '@/theme/geometry';
+import { motion } from '@/theme/tokens';
 
 export type DeckPhase = 'rest' | 'dropping' | 'playing' | 'lifting';
 
-const trackKey = (s: TrackState) => `${s.track}|${s.artist}|${s.durationMs}`;
-const degPerSec = (rpm: 33 | 45) => (rpm === 45 ? 270 : 200);
+const PREPARE_TIMEOUT = 1500;
 
 /**
- * Drives the platter and tonearm from a source's state (DESIGN.md "Motion").
- * `shown` is the track the label/panel display; it swaps while the arm is lifted.
+ * Drives the platter, tonearm and sleeve from a source's state (DESIGN.md → Motion).
+ * `shown` is what the label, record and sleeve display; it changes in one step while the arm is
+ * lifted, once `prepare` has loaded the art, extracted its colours and baked the record.
  */
-export function useDeck(state: TrackState, rpm: 33 | 45) {
-  const reduced = useReducedMotion();
+export function useDeck(state: TrackState, prepare: (s: TrackState) => Promise<Bundle>) {
   const [phase, setPhase] = useState<DeckPhase>('rest');
-  const [shown, setShown] = useState(state);
+  const [shown, setShown] = useState<Bundle | null>(null);
+  const [sleeveOut, setSleeveOut] = useState(false);
 
   // Shared with the UI thread.
   const progressMs = useSharedValue(state.progressMs);
@@ -34,12 +36,19 @@ export function useDeck(state: TrackState, rpm: 33 | 45) {
   const from = useSharedValue(REST_DEG);
   const t0 = useSharedValue(0);
 
+  // UI thread: the spin never comes from React state, so it stays smooth. It keeps turning with
+  // Reduce Motion on; the spin is the point of the app.
   useFrameCallback(({ timeSincePreviousFrame }) => {
     const dt = Math.min(0.05, (timeSincePreviousFrame ?? 0) / 1000);
     const now = Date.now();
-    spin.set(spin.get() + (spinTarget.get() - spin.get()) * Math.min(1, dt * (spinTarget.get() > spin.get() ? 1.6 : 1.1)));
-    if (spinTarget.get() === 0 && spin.get() < 0.5) spin.set(0);
-    if (!reduced) angle.set((angle.get() + spin.get() * dt) % 360);
+    const target = spinTarget.get();
+    let s = spin.get();
+    if (s !== target) {
+      s += (target - s) * Math.min(1, dt * (target > s ? 1.6 : 1.9));
+      if (target === 0 ? s < 0.02 * motion.degPerSec : Math.abs(target - s) < 0.01 * motion.degPerSec) s = target;
+      spin.set(s);
+    }
+    if (s > 0) angle.set((angle.get() + s * dt) % 360);
 
     if (cmd.get().id !== seen.get()) {
       seen.set(cmd.get().id);
@@ -47,6 +56,7 @@ export function useDeck(state: TrackState, rpm: 33 | 45) {
       t0.set(now);
       mode.set(1);
     }
+    if (mode.get() === 0) return;
     const live = armAngle(Math.min(1, (progressMs.get() + (playing.get() ? now - updatedAt.get() : 0)) / durationMs.get()));
     if (mode.get() === 1) {
       const c = cmd.get();
@@ -59,81 +69,110 @@ export function useDeck(state: TrackState, rpm: 33 | 45) {
         mode.set(c.follow ? 2 : 0);
         lift.set(0);
       }
-    } else if (mode.get() === 2) {
+    } else {
       armDeg.set(live);
     }
   });
 
   const idRef = useRef(0);
+  const seq = useRef(0);
   const stateRef = useRef(state);
+  const prepareRef = useRef(prepare);
+  const shownRef = useRef<Bundle | null>(null);
   useEffect(() => {
     stateRef.current = state;
-  }, [state]);
-  const shownKey = useRef(trackKey(state));
+    prepareRef.current = prepare;
+  }, [state, prepare]);
+  const shownKey = useRef<string | null>(null);
   const phaseRef = useRef<DeckPhase>('rest');
-  const spinning = useRef(false);
 
   const enter = (p: DeckPhase) => {
     phaseRef.current = p;
     setPhase(p);
   };
-  const move = (to: number, ms: number, follow: boolean) => {
-    cmd.set({ id: ++idRef.current, to, ms: reduced ? 1 : ms, follow });
-  };
-  const motor = (on: boolean) => {
-    spinning.current = on;
-    spinTarget.set(on ? degPerSec(rpm) : 0);
+  const move = (to: number, ms: number, follow: boolean) => cmd.set({ id: ++idRef.current, to, ms, follow });
+  const motor = (on: boolean) => spinTarget.set(on ? motion.degPerSec : 0);
+  const show = (b: Bundle) => {
+    shownRef.current = b;
+    setShown(b);
+    setSleeveOut(false);
   };
 
   // Keep the UI thread's copy of the progress current.
   useEffect(() => {
     progressMs.set(state.progressMs);
     updatedAt.set(state.updatedAt);
-    durationMs.set(state.durationMs);
+    durationMs.set(Math.max(1, state.durationMs));
     playing.set(state.isPlaying);
   }, [state, progressMs, updatedAt, durationMs, playing]);
 
   const key = trackKey(state);
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const after = (ms: number, f: () => void) => timers.push(setTimeout(f, reduced ? 16 : ms));
+    const after = (ms: number, f: () => void) => timers.push(setTimeout(f, ms));
     const cue = () => {
       enter('dropping');
       motor(true);
-      move(0, 1100, true);
-      after(1100, () => enter('playing'));
+      move(0, motion.armPlayMs, true);
+      after(motion.armPlayMs, () => phaseRef.current === 'dropping' && enter('playing'));
     };
+    // The track-change sequence outlives this effect (play/pause may flip meanwhile); `seq` guards it.
+    const later = (ms: number, f: () => void) => setTimeout(f, ms);
 
     if (key !== shownKey.current) {
+      // Track or source change: arm back to rest and sleeve out, meanwhile prepare the new track;
+      // label, record and sleeve switch together once both are done.
+      const id = ++seq.current;
+      const first = shownKey.current === null;
+      shownKey.current = key;
       enter('lifting');
       if (!state.isPlaying) motor(false);
-      move(REST_DEG, 800, false);
-      after(800, () => {
-        shownKey.current = key;
-        setShown(stateRef.current);
+      if (!first) {
+        setSleeveOut(true);
+        move(REST_DEG, motion.armTrackChangeMs, false);
+      }
+      let released = false, bundle: Bundle | null = null;
+      prepareRef.current(stateRef.current).then((b) => {
+        if (id !== seq.current) return;
+        bundle = b;
+        if (released) show(b);
+      }).catch((e) => console.warn('Could not prepare track', e));
+      const lifted = new Promise((r) => later(first ? 0 : motion.armTrackChangeMs, () => r(null)));
+      const ready = new Promise((r) => {
+        const tick = () => (bundle ? r(null) : later(50, tick));
+        later(PREPARE_TIMEOUT, () => r(null));
+        tick();
+      });
+      Promise.all([lifted, ready]).then(() => {
+        if (id !== seq.current) return;
+        released = true;
+        if (bundle) show(bundle);
         if (stateRef.current.isPlaying) cue();
-        else enter('rest');
+        else {
+          motor(false);
+          enter('rest');
+        }
       });
     } else if (state.isPlaying) {
-      if (phaseRef.current !== 'dropping' && phaseRef.current !== 'playing') cue();
+      if (phaseRef.current === 'rest') cue();
     } else if (phaseRef.current === 'dropping' || phaseRef.current === 'playing') {
       enter('lifting');
       motor(false);
-      move(REST_DEG, 900, false);
-      after(900, () => enter('rest'));
+      move(REST_DEG, motion.armStopMs, false);
+      after(motion.armStopMs, () => enter('rest'));
     }
     return () => timers.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, state.isPlaying]);
 
-  // Same track, new metadata (progress, artwork): keep the label current.
+  // Record design or size changed: re-bake the current track in place.
   useEffect(() => {
-    if (key === shownKey.current) setShown(state);
-  }, [state, key]);
+    const cur = shownRef.current;
+    if (!cur) return;
+    let live = true;
+    prepare(cur.state).then((b) => live && b.key === shownRef.current?.key && show(b)).catch(() => {});
+    return () => void (live = false);
+  }, [prepare]);
 
-  useEffect(() => {
-    if (spinning.current) spinTarget.set(degPerSec(rpm));
-  }, [rpm, spinTarget]);
-
-  return { phase, shown, angle, armDeg, lift, spinTarget };
+  return { phase, shown, sleeveOut, angle, armDeg, lift, spinTarget };
 }

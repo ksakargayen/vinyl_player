@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { getItem, setItem } from '@/storage';
-import { defaultMood, MoodName, moods } from '@/theme/tokens';
+import { defaultRecordDesign, RecordDesign, recordDesigns } from '@/theme/tokens';
 
 export interface Settings {
-  mood: MoodName;
-  rpm: 33 | 45;
+  design: RecordDesign;
   crackle: boolean;
   source: 'demo' | 'spotify';
 }
 
 const KEY = 'vinyl-settings';
-const defaults: Settings = { mood: defaultMood, rpm: 33, crackle: true, source: 'demo' };
+const defaults: Settings = { design: defaultRecordDesign, crackle: true, source: 'demo' };
 
 export function useSettings() {
   const [settings, setSettings] = useState(defaults);
@@ -22,8 +21,7 @@ export function useSettings() {
       try {
         const s = JSON.parse(raw);
         setSettings({
-          mood: s.mood in moods ? s.mood : defaults.mood,
-          rpm: s.rpm === 45 ? 45 : 33,
+          design: recordDesigns.some((d) => d.id === s.design) ? s.design : defaults.design,
           crackle: s.crackle !== false,
           source: s.source === 'spotify' ? 'spotify' : 'demo',
         });

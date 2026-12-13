@@ -1,80 +1,52 @@
-import { Canvas, Circle, FractalNoise, Group, RadialGradient, Rect, vec } from '@shopify/react-native-skia';
-import { useEffect } from 'react';
+import { BlurMask, Canvas, Group, LinearGradient, RadialGradient, Rect, RoundedRect, vec } from '@shopify/react-native-skia';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SharedValue, useDerivedValue, useReducedMotion, useSharedValue, withRepeat, withTiming, Easing } from 'react-native-reanimated';
 
-import { Mood } from '@/theme/tokens';
+import { room } from '@/theme/tokens';
 
 // Skia's web Canvas puts `style` straight on the DOM node (needs a plain object) and ignores `pointerEvents`,
-// so each canvas sits in a View that lets touches through.
+// so the canvas sits in a View that lets touches through.
 const fill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as const;
-const grainStyle = { ...fill, opacity: 0.09 };
+const t = (c: string) => c.replace(/[\d.]+\)$/, '0)');
 
-// [left %, top %, size px]
-const dots = [[8, 18, 120], [22, 70, 70], [78, 10, 90], [88, 55, 140], [60, 82, 60], [40, 8, 50], [95, 88, 80], [5, 92, 100], [70, 35, 40], [30, 45, 34]];
-
-function Bokeh({ mood, clock, n, x, y, size }: { mood: SharedValue<Mood>; clock: SharedValue<number>; n: number; x: number; y: number; size: number }) {
-  const transform = useDerivedValue(() => {
-    // Triangle wave 0..1..0 over 32 s, shifted per dot, eased like the prototype's alternate drift.
-    const p = (clock.value + (n * 1.7) / 16) % 2;
-    const e = 0.5 - 0.5 * Math.cos(Math.PI * (p < 1 ? p : 2 - p));
-    return [{ translateX: 18 * e }, { translateY: -26 * e }, { scale: 1 + 0.08 * e }];
-  });
-  const colors = useDerivedValue(() => [mood.value.bokeh, mood.value.bokeh.replace(/[\d.]+\)$/, '0)')]);
-  const r = size / 2;
+/** CSS radial-gradient(rx ry at x y): an ellipse made by scaling a circle. */
+function Ellipse({ x, y, rx, ry, colors, positions, w, h }: { x: number; y: number; rx: number; ry: number; colors: string[]; positions: number[]; w: number; h: number }) {
+  const sy = ry / rx;
   return (
-    <Group origin={vec(x, y)} transform={transform} opacity={0.45}>
-      <Circle cx={x} cy={y} r={r}>
-        <RadialGradient c={vec(x, y)} r={r} colors={colors} positions={[0, 0.68]} />
-      </Circle>
+    <Group transform={[{ translateX: x }, { translateY: y }, { scaleY: sy }]}>
+      <Rect x={-x} y={-y / sy} width={w} height={h / sy}>
+        <RadialGradient c={vec(0, 0)} r={rx} colors={colors} positions={positions} />
+      </Rect>
     </Group>
   );
 }
 
-/** Dark room, lamp glow and drifting bokeh behind everything. */
-export function Room({ mood }: { mood: SharedValue<Mood> }) {
-  const { width, height } = useWindowDimensions();
-  const reduced = useReducedMotion();
-  const clock = useSharedValue(0);
-  useEffect(() => {
-    if (reduced) return;
-    clock.value = withRepeat(withTiming(2, { duration: 32000, easing: Easing.linear }), -1);
-  }, [reduced, clock]);
+// Faint wood streaks: repeating-linear-gradient(176deg, …) with a 29px period.
+const a = (176 * Math.PI) / 180, dir = vec(Math.sin(a) * 29, -Math.cos(a) * 29);
+const streaks: [number, string][] = [[0, 'rgba(255,220,180,.018)'], [3, 'rgba(255,220,180,.018)'], [3, 'rgba(0,0,0,0)'], [11, 'rgba(0,0,0,0)'],
+  [11, 'rgba(0,0,0,.05)'], [13, 'rgba(0,0,0,.05)'], [13, 'rgba(0,0,0,0)'], [29, 'rgba(0,0,0,0)']];
 
-  const room = useDerivedValue(() => mood.value.room);
-  const glow = useDerivedValue(() => [mood.value.glow, mood.value.glow.replace(/[\d.]+\)$/, '0)')]);
-  const glow2 = useDerivedValue(() => [mood.value.glow2, mood.value.glow2.replace(/[\d.]+\)$/, '0)')]);
+/** The table: warm lamp glow top-left, fainter glow bottom-right, wood streaks, vignette, and the deck's shadow. */
+export function Room({ deck }: { deck: { left: number; top: number; width: number } }) {
+  const { width: w, height: h } = useWindowDimensions();
+  const u = deck.width / 1000;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-    <Canvas style={fill}>
-      <Rect x={0} y={0} width={width} height={height} color={room} />
-      <Group transform={[{ translateX: 0.1 * width }, { translateY: 0.06 * height }, { scaleY: (0.45 * height) / (0.55 * width) }]}>
-        <Rect x={-4000} y={-4000} width={8000} height={8000}>
-          <RadialGradient c={vec(0, 0)} r={0.55 * width} colors={glow} positions={[0, 0.7]} />
+      <Canvas style={fill}>
+        <Rect x={0} y={0} width={w} height={h} color={room.background} />
+        <Ellipse x={0.12 * w} y={0.08 * h} rx={0.6 * w} ry={0.55 * h} colors={[room.lampGlow, t(room.lampGlow)]} positions={[0, 0.7]} w={w} h={h} />
+        <Ellipse x={0.96 * w} y={0.96 * h} rx={0.45 * w} ry={0.45 * h} colors={[room.fillGlow, t(room.fillGlow)]} positions={[0, 0.7]} w={w} h={h} />
+        <Rect x={0} y={0} width={w} height={h}>
+          <LinearGradient start={vec(0, 0)} end={dir} mode="repeat" colors={streaks.map(([, c]) => c)} positions={streaks.map(([p]) => p / 29)} />
         </Rect>
-      </Group>
-      <Group transform={[{ translateX: 0.95 * width }, { translateY: height }, { scaleY: (0.4 * height) / (0.45 * width) }]}>
-        <Rect x={-4000} y={-4000} width={8000} height={8000}>
-          <RadialGradient c={vec(0, 0)} r={0.45 * width} colors={glow2} positions={[0, 0.7]} />
+        <Rect x={0} y={0} width={w} height={h}>
+          <LinearGradient start={vec(0, 0)} end={vec(0, h)} colors={['rgba(255,255,255,.02)', 'rgba(0,0,0,.35)']} />
         </Rect>
-      </Group>
-      {dots.map(([l, t, s], n) => (
-        <Bokeh key={n} mood={mood} clock={clock} n={n} x={(l / 100) * width + s / 2} y={(t / 100) * height + s / 2} size={s} />
-      ))}
-    </Canvas>
-    </View>
-  );
-}
-
-/** Fine film grain over the whole screen. */
-export function Grain() {
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-    <Canvas style={grainStyle}>
-      <Rect x={0} y={0} width={4000} height={4000} blendMode="overlay">
-        <FractalNoise freqX={0.85} freqY={0.85} octaves={2} seed={1} />
-      </Rect>
-    </Canvas>
+        <Ellipse x={0.45 * w} y={0.45 * h} rx={1.2 * w} ry={h} colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,.6)']} positions={[0, 0.55, 1]} w={w} h={h} />
+        {/* the deck's drop shadow on the table: drop-shadow(0 30u 34u rgba(0,0,0,.7)) */}
+        <RoundedRect x={deck.left} y={deck.top + 50 * u} width={deck.width} height={740 * u} r={16 * u} color="rgba(0,0,0,.7)">
+          <BlurMask blur={17 * u} style="normal" />
+        </RoundedRect>
+      </Canvas>
     </View>
   );
 }

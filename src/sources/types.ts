@@ -3,8 +3,9 @@ export interface TrackState {
   artist: string;
   album: string;
   artworkUrl?: string;
-  /** Demo tracks have no artwork; they carry a gradient for the sleeve instead. */
+  /** Demo tracks have no artwork; they carry a gradient and a motif for generated sleeve art. */
   colors?: [string, string];
+  motif?: 'sun' | 'waves' | 'stripes' | 'moon' | 'rings';
   durationMs: number;
   progressMs: number;
   isPlaying: boolean;

@@ -3,7 +3,29 @@ import { useEffect } from 'react';
 
 const crackleFile = require('../../assets/audio/crackle.wav');
 const dropFile = require('../../assets/audio/needle-drop.wav');
+const clickFiles = {
+  600: require('../../assets/audio/click-600.wav'),
+  900: require('../../assets/audio/click-900.wav'),
+  1400: require('../../assets/audio/click-1400.wav'),
+  1800: require('../../assets/audio/click-1800.wav'),
+};
+export type ClickTone = keyof typeof clickFiles;
 const CRACKLE_VOLUME = 0.7;
+
+/** Short mechanical clicks for the deck controls (DESIGN.md → Sound). */
+export function useClicks() {
+  const players = {
+    600: useAudioPlayer(clickFiles[600]),
+    900: useAudioPlayer(clickFiles[900]),
+    1400: useAudioPlayer(clickFiles[1400]),
+    1800: useAudioPlayer(clickFiles[1800]),
+  };
+  return (tone: ClickTone) => {
+    const p = players[tone];
+    p.seekTo(0);
+    p.play();
+  };
+}
 
 /** Vinyl crackle loop (fades with `playing`) and the needle-drop thump (`drop` fires it). */
 export function useSounds({ crackle, playing, dropKey }: { crackle: boolean; playing: boolean; dropKey: number }) {

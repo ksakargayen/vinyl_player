@@ -1,4 +1,4 @@
-// Generates assets/audio/crackle.wav and needle-drop.wav (same recipe as design/prototype.html).
+// Generates assets/audio/crackle.wav, needle-drop.wav and click-*.wav (same recipe as design/prototype.html).
 import { writeFileSync } from 'node:fs';
 
 const RATE = 22050;
@@ -39,3 +39,14 @@ const thump = Array.from({ length: m }, (_, i) => {
   return Math.sin(phase) * env * 0.3 * (t > 0.28 ? 0 : 1);
 });
 writeFileSync('assets/audio/needle-drop.wav', wav(thump));
+
+// Control clicks: ~40 ms square wave, fast attack, exponential decay.
+for (const f of [600, 900, 1400, 1800]) {
+  const k = Math.floor(RATE * 0.05);
+  const click = Array.from({ length: k }, (_, i) => {
+    const t = i / RATE;
+    const env = t < 0.003 ? t / 0.003 : Math.exp(-(t - 0.003) * 120);
+    return (Math.sin(2 * Math.PI * f * t) >= 0 ? 1 : -1) * env * 0.05;
+  });
+  writeFileSync(`assets/audio/click-${f}.wav`, wav(click));
+}

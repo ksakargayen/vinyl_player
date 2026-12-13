@@ -36,3 +36,6 @@ example
 # generated native folders
 /ios
 /android
+
+# local scratch files (screenshots, test output)
+.scratch/

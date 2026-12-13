@@ -40,3 +40,15 @@ If any return 403/404 for reasons other than "no active device", stop and report
 
 ## Errors
 403 Premium required / not allowed · 429 use `Retry-After` seconds · 5xx back off (1, 2, 4… s, max 30 s).
+
+## Album art and the deck
+- Pick the largest image in `item.album.images` (~640 px) for the sleeve and for colour extraction.
+- **Colours:** draw the image into a 48 × 48 canvas/Skia surface and run the extraction in DESIGN.md →
+  Album colours. On web the image must be loaded with `crossOrigin = "anonymous"`; Spotify's image CDN
+  needs to allow CORS for that – verify it early. If reading pixels fails, fall back to a neutral grey
+  pair and log it once.
+- Cache colours per album id so they are extracted once.
+- **Sync on track change:** when the polled `item.id` changes, start the arm/sleeve change at once, load
+  the new image and extract colours meanwhile, and switch label, record and sleeve on the same frame only
+  when both the arm is at rest and the image is ready (time out after ~1.5 s and switch anyway).
+- Local files and episodes may have no image: use the grey placeholder sleeve and Classic colours.
