@@ -65,7 +65,7 @@ export function Deck({ left, top, width, faces, shown, angle, armDeg, lift, knob
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Canvas style={fill}>
           <Group transform={[{ scale }]}>
-            <DeckBase faces={faces} />
+            <DeckBase faces={faces} px={k} />
           </Group>
         </Canvas>
       </View>

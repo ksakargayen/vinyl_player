@@ -2,7 +2,7 @@
 
 A music player that shows what is playing as a vinyl record on a top-down, matte-black direct-drive
 turntable. Every control is on the deck itself; there is no side panel. The record sleeve rests beside
-the deck, half off-screen, showing the album art. One codebase for **web, iPad and iPhone**.
+the deck, fully visible (never cropped), showing the album art. One codebase for **web, iPad and iPhone**.
 
 ## Current state
 Phases 0–2 were built for an **older design** (wood deck + side panel with mood, speed, focus, queue).

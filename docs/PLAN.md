@@ -30,8 +30,8 @@ Replace the UI with the design in `design/prototype.html` (spec: `docs/DESIGN.md
 - [x] Remove the old UI: side panel, seek bar, queue list, mood switch / mood theming, speed switch,
       Focus mode, transport row (likely `PlayerPanel`, `QueueList`, `SeekBar`, `Seg`, `Transport`,
       `use-mood`, mood parts of `Room`/`Turntable`). Speed is fixed at 33⅓.
-- [x] Layout: deck in 1000 × 760 design units scaled to fit; sleeve half off-screen (right in landscape,
-      bottom in portrait), per DESIGN.md → Layout. Fixed warm table lighting.
+- [x] Layout: deck in 1000 × 760 design units scaled to fit; sleeve fully visible (right in landscape,
+      bottom in portrait; zoom out so it is never cropped), per DESIGN.md → Layout. Fixed warm table lighting.
 - [x] Static deck (draw once): matte-black plinth, hinges, grain, platter rim with strobe dots and red
       glow, mat, tonearm base, cue socket, slider slot + scale, wells, engraving, window light.
 - [x] Record: rotating layers (pattern, light variation, dust, scratches, label) + static translucent

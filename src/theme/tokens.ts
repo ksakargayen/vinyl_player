@@ -62,7 +62,7 @@ export const geometry = {
 export const motion = {
   rpm: 33.333, degPerSec: 200,
   armPlayMs: 1300, armStopMs: 1000, armTrackChangeMs: 850,
-  sleeveSlideMs: 700, sleeveOutPct: 30,
+  sleeveSlideMs: 700,
 };
 
 export const fonts = { display: 'Fraunces_500Medium_Italic' };

@@ -11,7 +11,7 @@ Colours and fixed values: `design/tokens.ts`.
   two hinge blocks on the top edge, soft large drop shadow onto the table.
 - **Window light:** two faint diagonal stripes (~118°) over the deck plus a warm glow top-left. Plain
   alpha, no blend modes.
-- **Sleeve:** the album sleeve rests beside the deck, tilted, half off-screen (see Layout).
+- **Sleeve:** the album sleeve rests beside the deck, tilted and 100% visible, never cropped (see Layout).
 - **Hint line:** one small line top-left ("Start/Stop to play · the knob picks the source · the slider
   picks the record") that fades after the first interaction or 9 s. No title/heading.
 - **Toast:** small pill at the top centre for messages (e.g. Spotify not connected / no active device).
@@ -19,13 +19,13 @@ Colours and fixed values: `design/tokens.ts`.
 ## Layout
 Deck design space is **1000 × 760** (plinth occupies y 20–760; hinges stick out above it). Scale it
 uniformly to fit; all positions below are in this space.
-- **Landscape** (width ≥ 1.05 × height): margin m = max(14, 3% of the short side).
-  Deck height = min(H − 2m, (W − 2m) / (1000/760 + 0.43)); sleeve size = 0.86 × deck height.
-  Sleeve left edge at W − sleeve/2 (half off the right edge), vertically centred + 5% of deck height,
-  rotated −4°. Deck centred in the space left of the sleeve.
-- **Portrait:** deck width = W − 2m (shrink if it would not fit above the sleeve). Sleeve size =
-  min(0.7 W, 0.42 H), half off the bottom edge, its left at W − 0.92 × sleeve, rotated −6°. Deck centred
-  in the space above it.
+- **Zoom-out rule: the whole sleeve must always be on-screen.** Rotated bounding box = K × sleeve, K = 1.1.
+- **Landscape** (width ≥ 1.05 × height): margin m = max(14, 3% of the short side), gap g = 0.6 m.
+  Deck height = min(H − 2m, (W − 2m − g) / (1000/760 + 0.86 K)); sleeve size = 0.86 × deck height.
+  Deck + gap + sleeve (K × size) form one group centred horizontally; sleeve vertically centred + 4% of
+  deck height, rotated −4°.
+- **Portrait:** sleeve size = min(0.6 W, 0.3 H, (W − 2m) / K), bottom-right inside the margin, rotated −6°.
+  Deck width = W − 2m, shrunk if needed to fit in H − K × sleeve − 3m, centred in the space above.
 - Phone landscape uses the landscape rule (see `design/screens/06-phone-landscape.png`).
 
 ## Deck parts (static)
@@ -113,7 +113,7 @@ Use the album's known colours (or a neutral grey) as a fallback until extraction
   then drops: needle-drop thump, crackle fades in.
 - **Stop:** crackle fades out, platter spins down, arm returns to rest over ~1.0 s.
 - **Track change (Previous / Next / track end):**
-  1. Arm lifts back to rest (~0.85 s); at the same time the sleeve slides out (≈30% further off-screen).
+  1. Arm lifts back to rest (~0.85 s); at the same time the sleeve slides out (off the screen edge; --out = (W − sleeveLeft)/sleeve + 12%).
   2. When the arm reaches rest: label text, record colours/pattern and sleeve art all switch on the
      **same frame**, and the sleeve slides back in (~0.7 s, ease-out).
   3. If it was playing, play again.

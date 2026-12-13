@@ -71,7 +71,7 @@ backdrop blur or per-frame noise shaders to the animated canvas.
 | `src/app/callback.tsx` | Web OAuth return page; hands the code back to the opener |
 | `src/components/Player.tsx` | The screen: sources, settings, layout (deck + sleeve), handlers, sounds, toasts |
 | `src/components/Room.tsx` | The table: lamp glows, wood streaks, vignette, deck shadow |
-| `src/components/Sleeve.tsx` | Tilted, half off-screen sleeve; slides out during a change |
+| `src/components/Sleeve.tsx` | Tilted, fully visible sleeve; slides off-screen during a change |
 | `src/components/Hint.tsx`, `Toast.tsx`, `ConfirmDialog.tsx` | Hint line, message pill, sign-out confirm |
 | `src/components/deck/Deck.tsx` | Composes the deck layers above |
 | `src/components/deck/DeckBase.tsx` | Static deck parts |

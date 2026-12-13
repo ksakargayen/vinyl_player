@@ -1,5 +1,5 @@
 import { Canvas, Group, Skia } from '@shopify/react-native-skia';
-import { StyleSheet, View } from 'react-native';
+import { PixelRatio, StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
 
 import { motion } from '@/theme/tokens';
@@ -14,18 +14,20 @@ interface Props {
   top: number;
   size: number;
   rotateDeg: number;
+  /** How far to slide (px, along the tilted x axis) to get fully off-screen during a change. */
+  outX: number;
   out: boolean;
   art: Art | null;
   faces: Faces;
 }
 
-/** The album sleeve, tilted and half off-screen. Slides further out while the record changes. */
-export function Sleeve({ left, top, size, rotateDeg, out, art, faces }: Props) {
+/** The album sleeve, tilted and fully visible. Slides off-screen while the record changes. */
+export function Sleeve({ left, top, size, rotateDeg, outX, out, art, faces }: Props) {
   const reduced = useReducedMotion();
   const slide = useAnimatedStyle(() => ({
     transform: [
       { rotate: `${rotateDeg}deg` },
-      { translateX: withTiming(out ? (size * motion.sleeveOutPct) / 100 : 0, { duration: reduced ? 0 : motion.sleeveSlideMs, easing: Easing.bezier(0.2, 0.8, 0.2, 1) }) },
+      { translateX: withTiming(out ? outX : 0, { duration: reduced ? 0 : motion.sleeveSlideMs, easing: Easing.bezier(0.2, 0.8, 0.2, 1) }) },
     ],
   }));
   const s = size / 600;
@@ -34,7 +36,7 @@ export function Sleeve({ left, top, size, rotateDeg, out, art, faces }: Props) {
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Canvas style={fill}>
           <Group transform={[{ scale: s }]} clip={Skia.RRectXY(Skia.XYWHRect(0, 0, 600, 600), 3 / s, 3 / s)}>
-            {art && <SleeveArt art={art} faces={faces} />}
+            {art && <SleeveArt art={art} faces={faces} px={s * PixelRatio.get()} />}
             <SleeveOverlay />
           </Group>
         </Canvas>

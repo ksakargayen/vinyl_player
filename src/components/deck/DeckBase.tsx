@@ -6,7 +6,9 @@ import { deck, geometry, recordDesigns } from '@/theme/tokens';
 import { Faces, font } from './faces';
 import { SpacedText } from './SpacedText';
 
-const grain = [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1.3, 0, 0, 0, -0.62];
+// White grain, alpha = 1.3·noise − 0.62 (prototype grainF), scaled by `o`. The opacity has to live in
+// the matrix: a paint's own opacity is applied before its colour filter, so it would be overwritten.
+const grain = (o: number) => [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1.3 * o, 0, 0, 0, -0.62 * o];
 const { platter, slider } = geometry;
 const rim = Skia.PathBuilder.Make().addCircle(C.x, C.y, platter.rimOuter).addCircle(C.x, C.y, platter.rimInner)
   .setFillType(FillType.EvenOdd).build();
@@ -20,12 +22,12 @@ function Dark({ cx, cy, r }: { cx: number; cy: number; r: number }) {
   );
 }
 
-function Grain({ clip, opacity }: { clip: SkRRect | SkPath; opacity: number }) {
+function Grain({ clip, opacity, freq }: { clip: SkRRect | SkPath; opacity: number; freq: number }) {
   return (
     <Group clip={clip}>
-      <Rect x={0} y={0} width={1000} height={760} opacity={opacity}>
-        <FractalNoise freqX={1.1} freqY={1.1} octaves={2} seed={5} />
-        <ColorMatrix matrix={grain} />
+      <Rect x={0} y={0} width={1000} height={760}>
+        <FractalNoise freqX={freq} freqY={freq} octaves={2} seed={5} />
+        <ColorMatrix matrix={grain(opacity)} />
       </Rect>
     </Group>
   );
@@ -41,7 +43,9 @@ function Well({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
 }
 
 /** Everything on the deck that never moves. Drawn on its own canvas, so it renders once per size. */
-export function DeckBase({ faces }: { faces: Faces }) {
+/** `px` = device pixels per deck unit; grain finer than a pixel would alias into harsh speckle. */
+export function DeckBase({ faces, px }: { faces: Faces; px: number }) {
+  const freq = Math.min(1.1, px);
   const plinth = Skia.RRectXY(Skia.XYWHRect(0, 20, 1000, 740), 16, 16);
   const dots = Skia.PathBuilder.Make();
   for (const [r, n] of platter.dotRows) {
@@ -69,7 +73,7 @@ export function DeckBase({ faces }: { faces: Faces }) {
       <RoundedRect rect={plinth}>
         <LinearGradient start={vec(0, 20)} end={vec(300, 760)} colors={[deck.plinthTop, deck.plinthBottom]} />
       </RoundedRect>
-      <Grain opacity={0.12} clip={plinth} />
+      <Grain opacity={0.35} freq={freq} clip={plinth} />
       <RoundedRect x={0.75} y={20.75} width={998.5} height={738.5} r={15.5} color={deck.edgeHighlight} style="stroke" strokeWidth={1.5} />
       <RoundedRect x={12} y={22} width={976} height={2} r={1} color="#fff" opacity={0.06} />
 
@@ -89,7 +93,7 @@ export function DeckBase({ faces }: { faces: Faces }) {
       <Circle cx={C.x} cy={C.y} r={337} color={deck.rimRing} style="stroke" strokeWidth={2} />
       <Circle cx={C.x} cy={C.y} r={301} color="#bdbdbd" style="stroke" strokeWidth={1.5} />
       <Circle cx={C.x} cy={C.y} r={platter.rimInner} color={deck.mat} />
-      <Grain opacity={0.08} clip={Skia.PathBuilder.Make().addCircle(C.x, C.y, platter.rimInner).build()} />
+      <Grain opacity={0.25} freq={freq} clip={Skia.PathBuilder.Make().addCircle(C.x, C.y, platter.rimInner).build()} />
       {/* record edge and its soft shadow on the mat (prototype .rec box-shadow) */}
       <Circle cx={C.x} cy={C.y + 4} r={RECORD_R} color="rgba(0,0,0,.6)"><BlurMask blur={5} style="normal" /></Circle>
       <Circle cx={C.x} cy={C.y} r={RECORD_R + 1.5} color="#000" />

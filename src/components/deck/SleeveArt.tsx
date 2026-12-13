@@ -12,7 +12,8 @@ export type Art =
   | { kind: 'image'; image: SkImage }
   | { kind: 'placeholder'; subtitle: string };
 
-const paper = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0.95, 0, 0, 0, 0, 0.85, 1, 0, 0, 0, -0.55];
+// Paper grain at 35% (prototype): the opacity is in the alpha row; paint opacity would be overwritten.
+const paper = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0.95, 0, 0, 0, 0, 0.85, 0.35, 0, 0, 0, -0.55 * 0.35];
 const cream = '#fff8ee';
 
 function Motif({ motif, colors: [c0, c1] }: { motif: string; colors: [string, string] }) {
@@ -42,7 +43,8 @@ function Motif({ motif, colors: [c0, c1] }: { motif: string; colors: [string, st
   }
 }
 
-export function SleeveArt({ art, faces }: { art: Art; faces: Faces }) {
+/** `px` = device pixels per art unit (600 units across), to keep the paper grain from aliasing. */
+export function SleeveArt({ art, faces, px = 1 }: { art: Art; faces: Faces; px?: number }) {
   if (art.kind === 'image') return <Image image={art.image} x={0} y={0} width={600} height={600} fit="cover" />;
   if (art.kind === 'placeholder') {
     return (
@@ -63,8 +65,8 @@ export function SleeveArt({ art, faces }: { art: Art; faces: Faces }) {
       <SpacedText font={font(faces.serif, art.track.length > 14 ? 46 : 58)} text={art.track} x={44} y={110} color={cream} />
       <SpacedText font={font(faces.sans, 19)} text={art.artist.toUpperCase()} x={46} y={152} spacing={5} color={cream} opacity={0.78} />
       <SpacedText font={font(faces.sans, 15)} text="33⅓ · LONG PLAYING" x={46} y={560} spacing={4} color={cream} opacity={0.6} />
-      <Rect x={0} y={0} width={600} height={600} opacity={0.12}>
-        <FractalNoise freqX={0.9} freqY={0.9} octaves={2} seed={art.seed} />
+      <Rect x={0} y={0} width={600} height={600}>
+        <FractalNoise freqX={Math.min(0.9, px)} freqY={Math.min(0.9, px)} octaves={2} seed={art.seed} />
         <ColorMatrix matrix={paper} />
       </Rect>
       <Rect x={0} y={0} width={14} height={600} color="#000" opacity={0.18} />

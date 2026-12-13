@@ -27,20 +27,28 @@ import { Toast } from './Toast';
 
 const AR = W / H;
 
-/** Deck + sleeve placement (DESIGN.md → Layout). */
+/** Deck + sleeve placement (DESIGN.md → Layout). The whole tilted sleeve stays on-screen. */
 function layout(w: number, h: number) {
-  const m = Math.max(14, Math.min(w, h) * 0.03);
+  const m = Math.max(14, Math.min(w, h) * 0.03), K = 1.1; // K: rotated sleeve's bounding box / its size
+  let deck, sleeve;
   if (w >= h * 1.05) {
-    const dh = Math.min(h - 2 * m, (w - 2 * m) / (AR + 0.43)), dw = dh * AR, s = dh * 0.86, sl = w - s * 0.5;
-    return { deck: { left: Math.max(m, (sl - dw) / 2), top: (h - dh) / 2, width: dw }, sleeve: { left: sl, top: (h - s) / 2 + dh * 0.05, size: s, rotateDeg: -4 } };
+    const g = m * 0.6, dh = Math.min(h - 2 * m, (w - 2 * m - g) / (AR + 0.86 * K)), dw = dh * AR, s = dh * 0.86;
+    const left = (w - (dw + g + s * K)) / 2;
+    deck = { left, top: (h - dh) / 2, width: dw };
+    sleeve = { left: left + dw + g + (s * (K - 1)) / 2, top: (h - s) / 2 + dh * 0.04, size: s, rotateDeg: -4 };
+  } else {
+    const s = Math.min(w * 0.6, h * 0.3, (w - 2 * m) / K), avail = h - s * K - 3 * m;
+    let dw = w - 2 * m, dh = dw / AR;
+    if (dh > avail) {
+      dh = avail;
+      dw = dh * AR;
+    }
+    deck = { left: (w - dw) / 2, top: m + (avail - dh) / 2, width: dw };
+    const inset = (s * (K - 1)) / 2;
+    sleeve = { left: w - m - s * K + inset, top: h - m - s * K + inset, size: s, rotateDeg: -6 };
   }
-  let dw = w - 2 * m, dh = dw / AR;
-  const s = Math.min(w * 0.7, h * 0.42), avail = h - s * 0.5;
-  if (dh > avail - 2 * m) {
-    dh = avail - 2 * m;
-    dw = dh * AR;
-  }
-  return { deck: { left: (w - dw) / 2, top: Math.max(m, (avail - dh) / 2), width: dw }, sleeve: { left: w - s * 0.92, top: h - s * 0.5, size: s, rotateDeg: -6 } };
+  // During a change the sleeve slides past the right edge, 12% of its size beyond it.
+  return { deck, sleeve: { ...sleeve, outX: Math.ceil(((w - sleeve.left) / sleeve.size) * 100 + 12) / 100 * sleeve.size } };
 }
 
 export default function Player() {

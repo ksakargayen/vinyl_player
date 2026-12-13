@@ -6,7 +6,7 @@
 <title>Vinyl Player</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400;1,9..144,500&display=swap">
 <style>
-/* Top-down matte-black direct-drive deck on a warm-lit table; every control is on the deck. Sleeve rests half off-screen. */
+/* Top-down matte-black direct-drive deck on a warm-lit table; every control is on the deck. Sleeve rests fully on-screen beside the deck. */
 :root{color-scheme:dark;--eng:#9c9c9c}
 body[data-mood=walnut]{--room:#120a05;--glow:rgba(255,150,60,.36);--glow2:rgba(255,110,40,.12);--rs:rgba(255,185,115,.09);--gl:rgba(255,170,100,.14);--sh:rgba(255,210,160,.45);--sa:300deg;--lbl:#ee5e28;--lblhi:#ff8b55;--ring:#c4461a;--ink:#3a1408}
 *{box-sizing:border-box}
@@ -39,7 +39,8 @@ body.used .hint span{opacity:0;transition:opacity 1s}
 .sleeve{position:fixed;z-index:1;border-radius:3px;transform-origin:50% 50%;transition:transform .7s cubic-bezier(.2,.8,.2,1);box-shadow:0 30px 60px rgba(0,0,0,.6),0 8px 18px rgba(0,0,0,.45)}
 .sleeve svg{display:block;width:100%;height:100%;border-radius:3px}
 .sleeve::after{content:"";position:absolute;inset:0;border-radius:3px;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),inset 0 0 18px rgba(0,0,0,.35);background:radial-gradient(circle at 50% 50%,transparent 44%,rgba(255,255,255,.05) 45.5%,transparent 47.5%),linear-gradient(120deg,rgba(255,255,255,.08),transparent 40%)}
-.sleeve.out{transform:var(--rot) translateX(30%)}
+.sleeve{transform:var(--rot)}
+.sleeve.out{transform:var(--rot) translateX(var(--out,130%))}
 </style>
 <div class="sleeve" id="sleeve" aria-label="Record sleeve"></div>
 
@@ -335,14 +336,14 @@ function drawVinyl(){var v=$('vcol');while(v.firstChild)v.removeChild(v.firstChi
 var sleeveBusy=null;
 function setSleeve(node,now){clearTimeout(sleeveBusy);function swap(){sleeve.innerHTML='';sleeve.appendChild(node);sleeve.classList.remove('out')}if(now){swap();return}sleeve.classList.add('out');sleeveBusy=setTimeout(swap,420)}
 
-/* ---------- layout: deck + sleeve half off-screen ---------- */
+/* ---------- layout: deck + sleeve fully visible ---------- */
 var AR=1000/760;
-function layout(){var W=innerWidth,H=innerHeight,m=Math.max(14,Math.min(W,H)*.03),dw,dh,s,dl,dt,sl,st,rot;
- if(W>=H*1.05){dh=Math.min(H-2*m,(W-2*m)/(AR+.43));dw=dh*AR;s=dh*.86;sl=W-s*.5;dl=Math.max(m,(sl-dw)/2);dt=(H-dh)/2;st=(H-s)/2+dh*.05;rot='rotate(-4deg)'}
- else{dw=W-2*m;dh=dw/AR;s=Math.min(W*.7,H*.42);var avail=H-s*.5;if(dh>avail-2*m){dh=avail-2*m;dw=dh*AR}dl=(W-dw)/2;dt=Math.max(m,(avail-dh)/2);sl=W-s*.92;st=H-s*.5;rot='rotate(-6deg)'}
+function layout(){var W=innerWidth,H=innerHeight,m=Math.max(14,Math.min(W,H)*.03),dw,dh,s,dl,dt,sl,st,rot,K=1.1;
+ if(W>=H*1.05){var g=m*.6;dh=Math.min(H-2*m,(W-2*m-g)/(AR+.86*K));dw=dh*AR;s=dh*.86;var tot=dw+g+s*K;dl=(W-tot)/2;dt=(H-dh)/2;sl=dl+dw+g+s*(K-1)/2;st=(H-s)/2+dh*.04;rot='rotate(-4deg)'}
+ else{s=Math.min(W*.6,H*.3,(W-2*m)/K);dw=W-2*m;dh=dw/AR;var avail=H-s*K-3*m;if(dh>avail){dh=avail;dw=dh*AR}dl=(W-dw)/2;dt=m+(avail-dh)/2;sl=W-m-s*K+s*(K-1)/2;st=H-m-s*K+s*(K-1)/2;rot='rotate(-6deg)'}
  deck.style.cssText='left:'+dl+'px;top:'+dt+'px;width:'+dw+'px;height:'+dh+'px;--u:'+(dw/1000)+'px';
  sleeve.style.left=sl+'px';sleeve.style.top=st+'px';sleeve.style.width=sleeve.style.height=s+'px';
- sleeve.style.setProperty('--rot',rot);sleeve.style.transform=sleeve.classList.contains('out')?'':rot}
+ sleeve.style.setProperty('--rot',rot);sleeve.style.setProperty('--out',Math.ceil((W-sl)/s*100+12)+'%')}
 addEventListener('resize',layout);
 
 /* ---------- sound ---------- */
